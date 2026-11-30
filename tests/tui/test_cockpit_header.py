@@ -15,7 +15,7 @@ from pulse.history.status_labels import status_color
 from pulse.tui.state import CockpitState, PhaseStatus
 from pulse.tui.theme import COCKPIT_CSS
 from pulse.tui.widgets.app_header import AppHeader, format_clock
-from pulse.tui.widgets.step_hero import segment_meter
+from pulse.tui.widgets.step_hero import segment_meter, step_meter
 
 STEPS = [("one", "Um"), ("two", "Dois"), ("three", "Três")]
 
@@ -125,6 +125,60 @@ def test_a_fan_out_wider_than_the_meter_is_sampled_not_overflowed():
     phases = [PhaseItem(id=f"t{n}", label="t", status=PhaseStatus.DONE) for n in range(40)]
 
     assert segment_meter(phases, cells=24).plain == "▮ " * 24
+
+
+def _meter_state(*phases: PhaseItem) -> CockpitState:
+    state = CockpitState()
+    state.phases = list(phases)
+    state.base_labels = {"run": "Implementar"}
+    return state
+
+
+def test_the_step_meter_numbers_each_step_and_names_now_and_next():
+    """One numbered block per step, a fan-out counting once; the caption names the
+    live step and the next one to run."""
+    state = _meter_state(
+        PhaseItem(id="plan", label="Planejar", status=PhaseStatus.DONE),
+        PhaseItem(id="run:T1", label="Um", status=PhaseStatus.DONE),
+        PhaseItem(id="run:T2", label="Dois", status=PhaseStatus.RUNNING),
+        PhaseItem(id="review", label="Revisar", status=PhaseStatus.PENDING),
+    )
+
+    caps, faces, bases, caption = step_meter(state, width=40).plain.splitlines()
+
+    assert [cell for cell in faces.split() if cell] == ["1", "2", "3"]
+    assert len(caps) == len(faces) == len(bases) == 40
+    assert set(caps.replace(" ", "")) == {"▄"}
+    assert set(bases.replace(" ", "")) == {"▀"}
+    assert caption.startswith("AGORA · IMPLEMENTAR")
+    assert caption.endswith("A SEGUIR · REVISAR")
+
+
+def test_the_live_step_fills_its_block_with_its_status_color():
+    state = _meter_state(
+        PhaseItem(id="a", label="A", status=PhaseStatus.DONE),
+        PhaseItem(id="b", label="B", status=PhaseStatus.RUNNING),
+        PhaseItem(id="c", label="C", status=PhaseStatus.PENDING),
+    )
+
+    meter = step_meter(state, width=30, tall=False)
+    faces = meter.plain.splitlines()[0]
+    live = faces.index("2")
+    fills = [str(span.style) for span in meter.spans if span.start <= live < span.end]
+
+    assert any(status_color("running") in style for style in fills)
+
+
+def test_a_finished_run_says_so_and_too_many_steps_fall_back_to_segments():
+    done = [PhaseItem(id=f"s{n}", label="s", status=PhaseStatus.DONE) for n in range(3)]
+    many = [PhaseItem(id=f"s{n}", label="s", status=PhaseStatus.PENDING) for n in range(30)]
+
+    assert step_meter(_meter_state(*done), width=30).plain.splitlines()[-1] == (
+        "TODAS AS ETAPAS CONCLUÍDAS"
+    )
+    narrow = step_meter(_meter_state(*many), width=40).plain.splitlines()
+    assert narrow[0] == "▮ " * 20
+    assert narrow[1].startswith("0 DE 30 CONCLUÍDAS")
 
 
 def test_the_header_names_the_run_and_shows_its_light_and_total():

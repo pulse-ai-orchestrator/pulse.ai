@@ -12,10 +12,26 @@ from textual.reactive import reactive
 from textual.widget import Widget
 from textual.widgets import Static
 
-from pulse.history.status_labels import status_color, status_label
+from pulse.history.status_labels import normalize, status_color, status_icon, status_label
 from pulse.tui import strings
-from pulse.tui.palette import LIME, RAISED, TEXT, TEXT_DIM, TEXT_MUTED
-from pulse.tui.state import NAV_PHASE, CockpitState, PhaseItem, PhaseStatus
+from pulse.tui.palette import (
+    CARD,
+    CARD_BORDER,
+    LIME,
+    RAISED,
+    TEXT,
+    TEXT_DIM,
+    TEXT_MUTED,
+)
+from pulse.tui.state import (
+    NAV_PHASE,
+    SETTLED,
+    CockpitState,
+    PhaseItem,
+    PhaseStatus,
+    group_display_status,
+    group_status,
+)
 
 if TYPE_CHECKING:
     from typing import Unpack
@@ -32,23 +48,16 @@ class NavSelected(Message):
 
 PhaseSelected = NavSelected
 
-_SETTLED = frozenset({PhaseStatus.DONE, PhaseStatus.SKIPPED})
 # Before the first layout the widget has no width; render for the narrowest sidebar.
 _FALLBACK_WIDTH = 28
 _NO_CLOCK = "–"
 _CONNECTOR = "┊"
-
-
-def _row(left: Text, right: Text, width: int, background: str) -> Text:
-    """`left` and `right` pushed to the edges of one line, painted on `background`."""
-    row = Text()
-    row.append_text(left)
-    row.append(" " * max(1, width - left.cell_len - right.cell_len))
-    row.append_text(right)
-    if background:
-        row.stylize(f"on {background}")
-    row.append("\n")
-    return row
+# The connector hangs under the step number: border, padding, then two digits.
+_CONNECTOR_COLUMN = 3
+# Under the step name: the number and its gap.
+_NAME_INDENT = "    "
+# States that need the eye: their card is outlined in the state's color.
+_LIVE = frozenset({"running", "awaiting_input", "failed", "blocked"})
 
 
 def _fit(label: str, room: int) -> str:
@@ -57,13 +66,16 @@ def _fit(label: str, room: int) -> str:
 
 
 def _status_text(status: str) -> Text:
-    """The status in words: quiet when settled or waiting its turn, colored when it is live."""
+    """Icon and status in words: the icon keeps its color, the words go quiet when settled."""
     quiet = status in {PhaseStatus.DONE.value, PhaseStatus.SKIPPED.value, "pending"}
-    return Text(status_label(status), style=TEXT_DIM if quiet else status_color(status))
+    icon_style = TEXT_DIM if status == "pending" else status_color(status)
+    text = Text(f"{status_icon(status)} ", style=icon_style)
+    text.append(status_label(status), style=TEXT_DIM if quiet else status_color(status))
+    return text
 
 
 def _number_style(status: PhaseStatus, shown: str) -> str:
-    if status in _SETTLED:
+    if status in SETTLED:
         return LIME
     if status == PhaseStatus.PENDING:
         return TEXT_DIM
@@ -73,7 +85,7 @@ def _number_style(status: PhaseStatus, shown: str) -> str:
 def _clock_style(item: PhaseItem, shown: str, ticking: bool) -> str:
     if not ticking:
         return TEXT_DIM
-    if item.status in _SETTLED:
+    if item.status in SETTLED:
         return TEXT_MUTED
     return f"bold {status_color(shown)}"
 
@@ -86,14 +98,65 @@ def _name_style(item: PhaseItem, *, selected: bool) -> str:
     return TEXT
 
 
-def _group_status(statuses: list[PhaseStatus]) -> PhaseStatus:
-    """The fan-out's status: the most urgent of its tasks."""
-    for urgent in (PhaseStatus.FAILED, PhaseStatus.BLOCKED, PhaseStatus.RUNNING):
-        if urgent in statuses:
-            return urgent
-    if all(status in _SETTLED for status in statuses):
-        return PhaseStatus.DONE
-    return PhaseStatus.PENDING
+def _border_style(shown: str, *, selected: bool, focused: bool) -> str:
+    """Lime frames the selection; a live step is outlined in its own color."""
+    if selected and focused:
+        return LIME
+    if normalize(shown) in _LIVE:
+        return status_color(shown)
+    if selected:
+        return TEXT_DIM
+    return CARD_BORDER
+
+
+class _Card:
+    """A rounded box drawn line by line, `width` cells wide."""
+
+    def __init__(self, width: int, border: str) -> None:
+        self.width = width
+        self.border = border
+
+    @property
+    def room(self) -> int:
+        """Cells between the borders, less one of padding on each side."""
+        return self.width - 4
+
+    def edge(self, *, top: bool) -> Text:
+        left, right = ("╭", "╮") if top else ("╰", "╯")
+        line = Text()
+        line.append(f"{left}{'─' * (self.width - 2)}{right}", style=self.border)
+        line.append("\n")
+        return line
+
+    def row(self, left: Text, right: Text, fill: str, marker: Text | None = None) -> Text:
+        """`left` and `right` pushed to the card's inner edges, painted on `fill`.
+
+        When both do not fit, `right` gives way, so the border never breaks.
+        """
+        if left.cell_len + right.cell_len + 1 > self.room:
+            right = Text()
+        if left.cell_len > self.room:
+            left = left.copy()
+            left.truncate(self.room, overflow="ellipsis")
+        inner = Text()
+        inner.append_text(marker if marker is not None else Text(" "))
+        inner.append_text(left)
+        inner.append(" " * (self.room - left.cell_len - right.cell_len))
+        inner.append_text(right)
+        inner.append(" ")
+        inner.stylize(f"on {fill}")
+        line = Text()
+        line.append("│", style=self.border)
+        line.append_text(inner)
+        line.append("│\n", style=self.border)
+        return line
+
+
+def _connector(*, lit: bool) -> Text:
+    link = Text(" " * _CONNECTOR_COLUMN)
+    link.append(_CONNECTOR, style=LIME if lit else TEXT_DIM)
+    link.append("\n")
+    return link
 
 
 class PhaseSidebar(Widget):
@@ -153,24 +216,31 @@ class PhaseSidebar(Widget):
 
         groups = state.phase_groups()
         for number, (key, members) in enumerate(groups, start=1):
+            last = number == len(groups)
             if key:
-                output.append_text(self._render_group(state, key, members, number=number))
-                line += 2
-            for position, (index, phase) in enumerate(members):
-                last = number == len(groups) and position == len(members) - 1
-                self._slots.append((line, line + 2, NAV_PHASE, index))
-                output.append_text(
-                    self._render_item(
-                        state,
-                        phase,
-                        selected=index == state.selected_phase_index,
-                        now=now,
-                        nested=bool(key),
-                        number=0 if key else number,
-                        connector=not last,
-                    )
+                card = self._render_group(state, key, members, number=number, now=now)
+                first_index = members[0][0]
+                self._slots.append((line, line + 2, NAV_PHASE, first_index))
+                for row, (index, _phase) in enumerate(members):
+                    self._slots.append((line + 3 + row, line + 3 + row, NAV_PHASE, index))
+                settled = all(phase.status in SETTLED for _index, phase in members)
+            else:
+                index, phase = members[0]
+                card = self._render_item(
+                    state,
+                    phase,
+                    selected=index == state.selected_phase_index,
+                    now=now,
+                    number=number,
+                    connector=False,
                 )
-                line += 3
+                self._slots.append((line, line + 3, NAV_PHASE, index))
+                settled = phase.status in SETTLED
+            output.append_text(card)
+            line += len(card.plain.splitlines())
+            if not last:
+                output.append_text(_connector(lit=settled))
+                line += 1
         return output
 
     def _render_group(
@@ -180,25 +250,66 @@ class PhaseSidebar(Widget):
         members: list[tuple[int, PhaseItem]],
         *,
         number: int,
+        now: float,
     ) -> Text:
-        """Fan-out header: the step, its most urgent task status and how many settled."""
-        statuses = [phase.status for _index, phase in members]
-        done = sum(1 for status in statuses if status in _SETTLED)
-        status = _group_status(statuses)
-        shown = (
-            "awaiting_input"
-            if any(phase.awaiting_since is not None for _index, phase in members)
-            else status.value
-        )
-        width = self._width()
-        head = Text(" ")
-        head.append(f"{number:02d}  ", style=_number_style(status, shown))
+        """A fan-out as one card: the step, its most urgent status, then a row per task."""
+        phases = [phase for _index, phase in members]
+        status = group_status(phases)
+        shown = group_display_status(phases)
+        done = sum(1 for phase in phases if phase.status in SETTLED)
+        selected = any(index == state.selected_phase_index for index, _phase in members)
+        focused = selected and state.focus_target == "phases"
+        card = _Card(self._width(), _border_style(shown, selected=selected, focused=focused))
+
+        head = Text(f"{number:02d}  ", style=_number_style(status, shown))
         count = Text(f"{done}/{len(members)}", style=f"bold {TEXT}")
-        room = width - head.cell_len - count.cell_len - 1
+        room = card.room - head.cell_len - count.cell_len - 1
         head.append(_fit(state.base_step_label(key) or key, room), style=f"bold {TEXT}")
-        output = _row(head, count, width, "")
-        output.append_text(_row(Text("     ").append_text(_status_text(shown)), Text(), width, ""))
+
+        output = card.edge(top=True)
+        output.append_text(card.row(head, count, CARD))
+        output.append_text(
+            card.row(Text(_NAME_INDENT).append_text(_status_text(shown)), Text(), CARD)
+        )
+        for position, (index, phase) in enumerate(members):
+            chosen = index == state.selected_phase_index
+            output.append_text(
+                self._render_task(
+                    card,
+                    phase,
+                    selected=chosen,
+                    focused=chosen and state.focus_target == "phases",
+                    last=position == len(members) - 1,
+                    now=now,
+                )
+            )
+        output.append_text(card.edge(top=False))
         return output
+
+    def _render_task(
+        self,
+        card: _Card,
+        item: PhaseItem,
+        *,
+        selected: bool,
+        focused: bool,
+        last: bool,
+        now: float,
+    ) -> Text:
+        """One fan-out task on one line: its branch, its light, its name and its clock."""
+        shown = item.display_status()
+        left = Text(" ")
+        left.append("└ " if last else "├ ", style=TEXT_DIM)
+        left.append(
+            f"{status_icon(shown)} ",
+            style=TEXT_DIM if shown == "pending" else status_color(shown),
+        )
+        elapsed = item.elapsed_label(now)
+        clock = Text(elapsed or _NO_CLOCK, style=_clock_style(item, shown, bool(elapsed)))
+        room = card.room - left.cell_len - clock.cell_len - 1
+        left.append(_fit(self._task_label(item), room), style=_name_style(item, selected=selected))
+        marker = Text("▎", style=LIME) if focused else None
+        return card.row(left, clock, RAISED if selected else CARD, marker)
 
     def _render_item(
         self,
@@ -207,51 +318,40 @@ class PhaseSidebar(Widget):
         *,
         selected: bool,
         now: float,
-        nested: bool = False,
         number: int = 0,
         connector: bool = True,
     ) -> Text:
-        """Name and clock, then the status in words, then the dotted link to the next step."""
+        """A step as a card: number, name and clock; under the name, its status and tokens."""
         shown = item.display_status()
         focused = selected and state.focus_target == "phases"
-        width = self._width()
-        background = RAISED if selected else ""
-        indent = "     " if nested else ""
+        card = _Card(self._width(), _border_style(shown, selected=selected, focused=focused))
+        fill = RAISED if selected else CARD
 
-        head = Text("▎" if focused else " ", style=LIME)
-        head.append(indent)
+        head = Text()
         if number:
             head.append(f"{number:02d}  ", style=_number_style(item.status, shown))
-        lead = head.cell_len
-
         elapsed = item.elapsed_label(now)
         clock = Text(elapsed or _NO_CLOCK, style=_clock_style(item, shown, bool(elapsed)))
         rounds = f" ×{item.rounds}" if item.rounds > 1 else ""
-        room = width - lead - clock.cell_len - len(rounds) - 1
-        head.append(
-            _fit(self._item_label(item, nested=nested), room),
-            style=_name_style(item, selected=selected),
-        )
+        room = card.room - head.cell_len - clock.cell_len - len(rounds) - 1
+        head.append(_fit(item.label, room), style=_name_style(item, selected=selected))
         if rounds:
             head.append(rounds, style=TEXT_MUTED)
-        output = _row(head, clock, width, background)
 
-        meta = Text(" " * lead)
+        meta = Text(_NAME_INDENT if number else "")
         meta.append_text(_status_text(shown))
         context = Text(state.context_label(item), style=TEXT_DIM)
-        output.append_text(_row(meta, context, width, background))
 
-        link = Text(" " * (len(indent) + 2))
+        output = card.edge(top=True)
+        output.append_text(card.row(head, clock, fill))
+        output.append_text(card.row(meta, context, fill))
+        output.append_text(card.edge(top=False))
         if connector:
-            link.append(_CONNECTOR, style=LIME if item.status in _SETTLED else TEXT_DIM)
-        output.append_text(link)
-        output.append("\n")
+            output.append_text(_connector(lit=item.status in SETTLED))
         return output
 
     @staticmethod
-    def _item_label(item: PhaseItem, *, nested: bool) -> str:
-        if not nested:
-            return item.label
+    def _task_label(item: PhaseItem) -> str:
         _base, _sep, task_id = item.id.partition(":")
         if not task_id or item.label == task_id or item.label.startswith(f"{task_id} "):
             return item.label or task_id

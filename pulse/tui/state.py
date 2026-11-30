@@ -24,6 +24,27 @@ Listener = Callable[[], None]
 _FOCUS_CYCLE = ("phases", "stream", "artifact")
 NAV_PHASE = "phase"
 FANOUT_SEP = ":"
+SETTLED = frozenset({PhaseStatus.DONE, PhaseStatus.SKIPPED})
+
+
+def group_status(members: Sequence[PhaseItem]) -> PhaseStatus:
+    """A step's status; for a fan-out, the most urgent of its tasks."""
+    if len(members) == 1:
+        return members[0].status
+    statuses = {phase.status for phase in members}
+    for urgent in (PhaseStatus.FAILED, PhaseStatus.BLOCKED, PhaseStatus.RUNNING):
+        if urgent in statuses:
+            return urgent
+    if statuses and statuses <= SETTLED:
+        return PhaseStatus.DONE
+    return PhaseStatus.PENDING
+
+
+def group_display_status(members: Sequence[PhaseItem]) -> str:
+    """`group_status` as the UI names it, with the wait on the user overlaid."""
+    if any(phase.awaiting_since is not None for phase in members):
+        return "awaiting_input"
+    return group_status(members).value
 
 
 @dataclass

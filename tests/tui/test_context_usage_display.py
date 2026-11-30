@@ -152,9 +152,9 @@ def test_the_sidebar_and_header_show_the_tokens():
             tokens_tile = str(app.query_one("#tile-tokens").render()).splitlines()
             assert tokens_tile == ["TOKENS", "42k"]
             running = sidebar._render_item(state, state.phases[0], selected=True, now=0.0)
-            clock_line, meta_line = running.plain.splitlines()[:2]
-            assert clock_line.endswith("00:00")
-            assert meta_line.endswith("42k tokens")
+            _top, clock_line, meta_line = running.plain.splitlines()[:3]
+            assert clock_line.removesuffix("│").rstrip().endswith("00:00")
+            assert meta_line.removesuffix("│").rstrip().endswith("42k tokens")
             assert (
                 "tokens"
                 not in sidebar._render_item(state, state.phases[1], selected=False, now=0.0).plain
@@ -163,12 +163,12 @@ def test_the_sidebar_and_header_show_the_tokens():
     asyncio.run(run())
 
 
-def test_the_sidebar_pins_the_clock_to_the_right_edge_and_paints_the_selection():
-    """Times line up in one column; the selected step reads as a raised card; a dotted
-    link leads from each step to the next."""
+def test_the_sidebar_draws_each_step_as_a_card_and_paints_the_selection():
+    """Each step is a rounded card; times line up in one column; the selected card is
+    raised and framed in lime; a dotted link leads from each card to the next."""
     from rich.style import Style
 
-    from pulse.tui.palette import RAISED
+    from pulse.tui.palette import LIME, RAISED
     from pulse.tui.widgets.phase_sidebar import PhaseSidebar
 
     state, _sink = _cockpit()
@@ -179,12 +179,23 @@ def test_the_sidebar_pins_the_clock_to_the_right_edge_and_paints_the_selection()
     chosen = sidebar._render_item(state, state.phases[0], selected=True, now=0.0, number=1)
     other = sidebar._render_item(state, state.phases[1], selected=False, now=0.0, number=2)
 
-    clock_line, status_line, link_line = chosen.plain.splitlines()[:3]
-    assert clock_line.startswith("▎01  Um")
-    assert clock_line.endswith("12:52")
-    assert status_line.strip() == "concluído"
+    top, clock_line, status_line, bottom, link_line = chosen.plain.splitlines()
+    assert top.startswith("╭")
+    assert top.endswith("╮")
+    assert bottom.startswith("╰")
+    assert bottom.endswith("╯")
+    assert clock_line.startswith("│ 01  Um")
+    assert clock_line.endswith("12:52 │")
+    assert status_line.strip("│ ") == "✓ concluído"
     assert link_line.strip() == "┊"
-    assert len(clock_line) == len(other.plain.splitlines()[0])
-    assert other.plain.splitlines()[0].endswith("–"), "a step that never ran shows no clock"
+    other_clock = other.plain.splitlines()[1]
+    assert len(clock_line) == len(other_clock)
+    assert other_clock.endswith("– │"), "a step that never ran shows no clock"
     painted = {Style.parse(str(span.style)).bgcolor for span in chosen.spans}
     assert Style.parse(f"on {RAISED}").bgcolor in painted
+    state.focus_target = "phases"
+    framed = sidebar._render_item(state, state.phases[0], selected=True, now=0.0, number=1)
+    assert any(
+        str(span.style) == LIME and "╭" in framed.plain[span.start : span.end]
+        for span in framed.spans
+    ), "the focused selection is framed in lime"

@@ -130,7 +130,7 @@ StepHero #hero-aside {{
 }}
 
 StepHero #hero-meter {{
-    height: 1;
+    height: auto;
     margin-bottom: 1;
 }}
 

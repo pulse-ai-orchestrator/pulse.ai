@@ -11,10 +11,16 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from pulse.history.events import PhaseItem, format_tokens
-from pulse.history.status_labels import status_color
+from pulse.history.status_labels import normalize, status_color
 from pulse.tui import dot_matrix, strings
-from pulse.tui.palette import LIME, TEXT, TEXT_DIM, TEXT_MUTED
-from pulse.tui.state import CockpitState, PhaseStatus
+from pulse.tui.palette import BG, LIME, LIME_MUTED, RAISED, TEXT, TEXT_DIM, TEXT_MUTED
+from pulse.tui.state import (
+    SETTLED,
+    CockpitState,
+    PhaseStatus,
+    group_display_status,
+    group_status,
+)
 from pulse.tui.status_led import status_led
 from pulse.tui.widgets.app_header import format_clock
 
@@ -29,7 +35,11 @@ ROOMY_STREAM_ROWS = 32
 _SEGMENT = "▮ "
 _SEGMENT_DONE = "#BDBDC2"
 _SEGMENT_IDLE = "#2E2E32"
-_SETTLED = frozenset({PhaseStatus.DONE, PhaseStatus.SKIPPED})
+_PILL_GAP = 1
+# Narrower than this a numbered block cannot hold its number; the meter falls back to segments.
+_PILL_MIN = 3
+# States that fill their block with their own color.
+_LIVE = frozenset({"running", "awaiting_input", "failed", "blocked"})
 
 
 def step_number(state: CockpitState, index: int) -> int:
@@ -43,7 +53,7 @@ def step_number(state: CockpitState, index: int) -> int:
 def clock_tone(phase: PhaseItem, elapsed: str) -> str:
     if not elapsed:
         return TEXT_DIM
-    if phase.status in _SETTLED:
+    if phase.status in SETTLED:
         return TEXT
     return status_color(phase.display_status())
 
@@ -60,13 +70,109 @@ def segment_meter(phases: list[PhaseItem], cells: int) -> Text:
         return meter
     for cell in range(cells):
         phase = phases[cell * count // cells]
-        if phase.status in _SETTLED:
+        if phase.status in SETTLED:
             tone = _SEGMENT_DONE
         elif phase.status == PhaseStatus.PENDING:
             tone = _SEGMENT_IDLE
         else:
             tone = status_color(phase.display_status())
         meter.append(_SEGMENT, style=tone)
+    return meter
+
+
+def _pill_tone(status: PhaseStatus, shown: str, *, selected: bool) -> tuple[str, str]:
+    """(fill, ink) of a step's block: live in its color, settled lit, the rest unlit."""
+    if normalize(shown) in _LIVE:
+        return status_color(shown), f"bold {BG}"
+    if status == PhaseStatus.DONE:
+        return LIME_MUTED, f"bold {TEXT if selected else LIME}"
+    if status == PhaseStatus.SKIPPED:
+        return RAISED, f"bold {TEXT}" if selected else status_color("skipped")
+    return RAISED, f"bold {TEXT}" if selected else TEXT_DIM
+
+
+def _spread(width: int, count: int) -> list[int]:
+    """`count` block widths filling `width` with one-cell gaps; the first ones take the slack."""
+    cells = width - (count - 1) * _PILL_GAP
+    base, extra = divmod(cells, count)
+    return [base + (1 if index < extra else 0) for index in range(count)]
+
+
+def _edges(left: Text, right: Text, width: int) -> Text:
+    """`left` and `right` pushed to the edges of `width`; `right` gives way when both do not fit."""
+    if left.cell_len + right.cell_len + 1 > width:
+        right = Text()
+    line = left.copy()
+    line.truncate(width, overflow="ellipsis")
+    line.append(" " * max(0, width - line.cell_len - right.cell_len))
+    line.append_text(right)
+    return line
+
+
+def meter_caption(state: CockpitState, width: int) -> Text:
+    """Under the blocks: the step running now and the one that follows it."""
+    steps = [
+        (
+            state.base_step_label(key) or key if key else members[0][1].label,
+            [phase for _index, phase in members],
+        )
+        for key, members in state.phase_groups()
+    ]
+    if not steps:
+        return Text()
+    shows = [group_display_status(phases) for _label, phases in steps]
+    statuses = [group_status(phases) for _label, phases in steps]
+    if all(status in SETTLED for status in statuses):
+        return Text(strings.METER_ALL_DONE, style=LIME)
+    live = next((n for n, shown in enumerate(shows) if normalize(shown) in _LIVE), None)
+    after = 0 if live is None else live + 1
+    upcoming = next(
+        (n for n in range(after, len(steps)) if statuses[n] == PhaseStatus.PENDING), None
+    )
+    if live is None:
+        done = sum(1 for status in statuses if status in SETTLED)
+        left = Text(strings.METER_PROGRESS.format(done=done, total=len(steps)), style=TEXT_MUTED)
+    else:
+        name = steps[live][0].upper()
+        left = Text(strings.METER_NOW.format(name=name), style=status_color(shows[live]))
+    if upcoming is not None:
+        right = Text(strings.METER_NEXT.format(name=steps[upcoming][0].upper()), style=TEXT_DIM)
+    else:
+        right = Text(strings.METER_LAST, style=TEXT_DIM)
+    return _edges(left, right, width)
+
+
+def step_meter(state: CockpitState, width: int, *, tall: bool = True) -> Text:
+    """One numbered block per step (a fan-out counts once), then a caption.
+
+    Tall blocks are drawn with half-cell caps above and below the number, so
+    they read as raised keys; when space is short they shrink to one row.
+    Too many steps for a number each, and the meter falls back to segments.
+    """
+    groups = state.phase_groups()
+    if not groups or width <= 0:
+        return Text()
+    widths = _spread(width, len(groups))
+    if min(widths) < _PILL_MIN:
+        meter = segment_meter(state.phases, width // len(_SEGMENT))
+        meter.append("\n")
+        meter.append_text(meter_caption(state, width))
+        return meter
+    caps, faces, bases = Text(), Text(), Text()
+    for number, ((_key, members), cells) in enumerate(zip(groups, widths, strict=True), start=1):
+        phases = [phase for _index, phase in members]
+        selected = any(index == state.selected_phase_index for index, _phase in members)
+        fill, ink = _pill_tone(
+            group_status(phases), group_display_status(phases), selected=selected
+        )
+        if number > 1:
+            for row in (caps, faces, bases):
+                row.append(" " * _PILL_GAP)
+        caps.append("▄" * cells, style=fill)
+        faces.append(str(number).center(cells), style=f"{ink} on {fill}")
+        bases.append("▀" * cells, style=fill)
+    rows = [caps, faces, bases] if tall else [faces]
+    meter = Text("\n").join([*rows, meter_caption(state, width)])
     return meter
 
 
@@ -126,9 +232,7 @@ class StepHero(Widget):
         state = self._state
         width = self.content_region.width
         self._render_step(state, width if self._roomy() else 0)
-        self.query_one("#hero-meter", Static).update(
-            segment_meter(state.phases, width // len(_SEGMENT))
-        )
+        self.query_one("#hero-meter", Static).update(step_meter(state, width, tall=self._roomy()))
         done, total = state.done_count(), state.total_count()
         tokens = state.context_total()
         documents = len(state.displayable_artifacts())

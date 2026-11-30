@@ -251,16 +251,18 @@ def test_the_sidebar_nests_the_fan_out_items_under_the_step_name():
     lines = str(sidebar._render_phases(state)).splitlines()
 
     header = next(line for line in lines if "Implementar" in line)
-    assert header.rstrip().endswith("1/2"), "the step name carries how many tasks settled"
+    assert header.removesuffix("│").rstrip().endswith("1/2"), (
+        "the step name carries how many tasks settled"
+    )
     # Unlaid-out, the sidebar draws at its narrowest, so long task names are cut.
-    assert any("T1 · Criar o" in line for line in lines)
-    assert any("T2 · Montar o" in line for line in lines)
-    task = next(line for line in lines if "T1 · Criar o" in line)
-    assert _indent(task) > _indent(header)
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip())
+    first = next(line for line in lines if "T1 ·" in line)
+    second = next(line for line in lines if "T2 ·" in line)
+    assert "├" in first, "the tasks branch off the step, inside its card"
+    assert "└" in second
+    assert lines.index(header) < lines.index(first) < lines.index(second)
+    card = lines[lines.index(header) - 1 : lines.index(second) + 2]
+    assert card[0].startswith("╭"), "one card holds the fan-out"
+    assert card[-1].startswith("╰")
 
 
 def test_new_session_lists_pipelines_and_hides_the_generic_loop():
@@ -624,3 +626,31 @@ def test_new_session_swaps_the_banner_for_the_picker_and_back_restores_it(monkey
         "header": f"Nova sessão  ·  {Path.cwd().name}",
     }
     assert seen["root"] == {"brand": True, "keys": False, "pointed": "session"}
+
+
+def test_every_card_line_keeps_the_sidebar_width_even_when_its_text_fills_it():
+    """A status that fills the card must not push the right border out."""
+    from pulse.tui.state import CockpitState
+
+    make_workflow("demo", steps=[("plan", "Planejar"), ("run", "Implementar")])
+    state = CockpitState()
+    configure_from_db(state, "demo")
+    state.apply_phase_statuses(
+        steps=[
+            {"id": "plan", "label": "Planejar"},
+            {"id": "run:T1", "label": "Criar o endpoint"},
+            {"id": "run:T2", "label": "Montar o CSV"},
+        ],
+        done_ids=["plan"],
+    )
+    for phase in state.phases:
+        phase.begin_waiting(now=1.0)
+
+    sidebar = PhaseSidebar(state)
+    # With the artifact pane open the sidebar shrinks to its minimum width.
+    sidebar._width = lambda: 20  # type: ignore[method-assign]
+    lines = str(sidebar._render_phases(state)).splitlines()
+    card_lines = [line for line in lines if line[:1] in {"╭", "│", "╰"}]
+
+    assert card_lines
+    assert {len(line) for line in card_lines} == {20}
