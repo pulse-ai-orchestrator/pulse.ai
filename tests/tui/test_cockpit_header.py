@@ -230,5 +230,36 @@ def test_the_header_names_the_run_and_shows_its_light_and_total():
 
     shown = asyncio.run(run())
 
-    assert shown["run-identity"] == "PULSE  ·  DEMO  ·  pulse/demo  ·  opus"
-    assert shown["run-signal"] == "● PRECISA DE VOCÊ  ·  TOTAL 00:03:05"
+    assert shown["run-identity"] == "■ PULSE  │ Fluxo DEMO  │ Branch  pulse/demo   │ Modelo opus"
+    assert shown["run-signal"] == (
+        " ● PRECISA DE VOCÊ   Progresso 1/3 etapas (33%)   TOTAL 00:03:05 "
+    )
+
+
+def test_a_narrow_header_drops_field_names_before_it_drops_the_branch():
+    """Status, progress and branch outrank the field names when columns run out."""
+    state = _state(PhaseStatus.DONE, PhaseStatus.RUNNING, PhaseStatus.PENDING)
+    state.set_branch("pulse/demo")
+    state.set_model("opus")
+
+    async def run() -> dict[str, str]:
+        class Harness(App[None]):
+            CSS = COCKPIT_CSS
+
+            def compose(self) -> ComposeResult:
+                yield AppHeader()
+
+        app = Harness()
+        async with app.run_test(size=(90, 10)) as pilot:
+            app.query_one(AppHeader).sync_from_state(state)
+            await pilot.pause()
+            return {
+                key: str(app.query_one(f"#{key}", Static).render())
+                for key in ("run-identity", "run-signal")
+            }
+
+    shown = asyncio.run(run())
+
+    assert "Fluxo" not in shown["run-identity"]
+    assert "pulse/demo" in shown["run-identity"]
+    assert shown["run-signal"] == " ● EXECUTANDO   1/3 etapas   TOTAL 00:00:00 "

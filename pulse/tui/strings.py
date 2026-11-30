@@ -60,7 +60,14 @@ RUN_RESUMABLE_FROM_FAILURE = "Dá para retomar do step que falhou"
 RUN_STOPPING = "Parando — cortando o step em execução"
 
 # Header
+HEADER_MARK = "■"
 HEADER_BRAND = "PULSE"
+HEADER_WORKFLOW = "Fluxo"
+HEADER_BRANCH = "Branch"
+HEADER_MODEL = "Modelo"
+HEADER_AGENT = "Agente"
+HEADER_PROGRESS = "Progresso"
+HEADER_PROGRESS_UNIT = "etapas"
 HEADER_TOTAL = "TOTAL"
 
 # Step hero
@@ -83,17 +90,17 @@ METER_PROGRESS = "{done} DE {total} CONCLUÍDAS"
 CONTEXT_LABEL = "{tokens} tokens"
 
 # Footer
-FOOTER_MENU = "MENU"
-FOOTER_BACK = "VOLTAR"
-FOOTER_FOCUS = "FOCUS"
-FOOTER_FOCUS_PHASES = "PHASES"
-FOOTER_FOCUS_STREAM = "STREAM"
-FOOTER_FOCUS_ARTIFACT = "ARTIFACT"
-FOOTER_CLOSE = "FECHAR"
-FOOTER_FILE = "FILE"
-FOOTER_OPEN = "ABRIR"
-FOOTER_STOP = "PARAR"
-FOOTER_NAV = "NAV"
+FOOTER_MENU = "Menu"
+FOOTER_BACK = "Voltar"
+FOOTER_FOCUS = "Foco"
+FOOTER_FOCUS_PHASES = "Etapas"
+FOOTER_FOCUS_STREAM = "Log"
+FOOTER_FOCUS_ARTIFACT = "Artefatos"
+FOOTER_CLOSE = "Fechar"
+FOOTER_FILE = "Arquivo"
+FOOTER_OPEN = "Artefatos"
+FOOTER_STOP = "Parar"
+FOOTER_NAV = "Navegar"
 
 # Phase sidebar
 SIDEBAR_NO_STEPS = "Nenhum step configurado"

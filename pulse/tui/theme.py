@@ -29,21 +29,24 @@ Screen {{
 
 AppHeader {{
     dock: top;
-    height: 3;
+    height: 1;
     layout: horizontal;
-    background: {BG};
-    padding: 1 2;
+    background: {BG_PANEL};
+    padding: 0 2;
+    margin-bottom: 1;
 }}
 
 AppHeader #run-identity {{
     width: 1fr;
     height: 1;
-    overflow: hidden;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }}
 
 AppHeader #run-signal {{
     width: auto;
     height: 1;
+    margin-left: 2;
 }}
 
 #cockpit-body {{
@@ -335,13 +338,21 @@ ArtifactPane MarkdownBullet {{
 AppFooter {{
     dock: bottom;
     height: 1;
-    background: {BG};
+    layout: horizontal;
+    background: {BG_PANEL};
     color: {TEXT_MUTED};
     padding: 0 2;
 }}
 
-AppFooter .key {{
-    color: {LIME};
+AppFooter #footer-keys {{
+    width: 1fr;
+    height: 1;
+    overflow: hidden;
+}}
+
+AppFooter #footer-focus {{
+    width: auto;
+    height: 1;
 }}
 
 OnboardingScreen {{

@@ -53,7 +53,12 @@ def test_header_shows_model_and_branch():
     state.set_model("opus")
     state.set_branch("pulse/demo-abc123")
 
-    assert run_identity(state).plain == "PULSE  ·  DEMO  ·  pulse/demo-abc123  ·  opus"
+    assert run_identity(state).plain == (
+        "■ PULSE  │ Fluxo DEMO  │ Branch  pulse/demo-abc123   │ Modelo opus"
+    )
+    assert run_identity(state, labeled=False).plain == (
+        "■ PULSE  │ DEMO  │  pulse/demo-abc123   │ opus"
+    )
 
 
 def test_without_branch_the_header_shows_only_the_model():
@@ -63,7 +68,7 @@ def test_without_branch_the_header_shows_only_the_model():
     configure_from_db(state, "demo")
     state.set_model("opus")
 
-    assert run_identity(state).plain == "PULSE  ·  DEMO  ·  opus"
+    assert run_identity(state).plain == "■ PULSE  │ Fluxo DEMO  │ Modelo opus"
 
 
 def test_history_reopens_with_run_branch(tmp_path: Path):
