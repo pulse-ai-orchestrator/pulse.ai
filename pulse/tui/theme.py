@@ -116,7 +116,7 @@ StepHero #hero-led {{
 
 StepHero #hero-main {{
     height: auto;
-    margin: 1 0;
+    margin: 1 0 0 0;
 }}
 
 StepHero #hero-clock {{
@@ -131,11 +131,11 @@ StepHero #hero-aside {{
 
 StepHero #hero-meter {{
     height: auto;
-    margin-bottom: 1;
+    margin: 1 0;
 }}
 
 StepHero #hero-tiles {{
-    height: 2;
+    height: 1;
 }}
 
 LogStream.-asking StepHero #hero-meter,
@@ -149,7 +149,7 @@ LogStream.-asking StepHero #hero-main {{
 
 StepHero .hero-tile {{
     width: 1fr;
-    height: 2;
+    height: 1;
     background: {RAISED};
     padding: 0 1;
     margin-right: 1;

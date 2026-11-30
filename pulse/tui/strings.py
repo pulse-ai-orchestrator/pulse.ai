@@ -97,6 +97,7 @@ FOOTER_NAV = "NAV"
 
 # Phase sidebar
 SIDEBAR_NO_STEPS = "Nenhum step configurado"
+SIDEBAR_TOKENS_UNIT = " tok"
 
 # Log stream
 STREAM_DEFAULT_SURFACE = "RUNTIME MODE & WORKSPACE CONFIG SURFACE"

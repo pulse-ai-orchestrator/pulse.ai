@@ -12,6 +12,7 @@ from textual.reactive import reactive
 from textual.widget import Widget
 from textual.widgets import Static
 
+from pulse.history.events import format_tokens
 from pulse.history.status_labels import normalize, status_color, status_icon, status_label
 from pulse.tui import strings
 from pulse.tui.palette import (
@@ -56,6 +57,8 @@ _CONNECTOR = "┊"
 _CONNECTOR_COLUMN = 3
 # Under the step name: the number and its gap.
 _NAME_INDENT = "    "
+# A fan-out task keeps at least this much of its name before its tokens show.
+_TASK_NAME_MIN = 8
 # States that need the eye: their card is outlined in the state's color.
 _LIVE = frozenset({"running", "awaiting_input", "failed", "blocked"})
 
@@ -128,13 +131,26 @@ class _Card:
         line.append("\n")
         return line
 
-    def row(self, left: Text, right: Text, fill: str, marker: Text | None = None) -> Text:
+    def row(
+        self,
+        left: Text,
+        right: Text,
+        fill: str,
+        marker: Text | None = None,
+        *,
+        keep_right: bool = False,
+    ) -> Text:
         """`left` and `right` pushed to the card's inner edges, painted on `fill`.
 
-        When both do not fit, `right` gives way, so the border never breaks.
+        When both do not fit, `right` gives way, so the border never breaks;
+        with `keep_right`, `left` is cut short instead.
         """
         if left.cell_len + right.cell_len + 1 > self.room:
-            right = Text()
+            if keep_right and right.cell_len + 1 < self.room:
+                left = left.copy()
+                left.truncate(self.room - right.cell_len - 1, overflow="ellipsis")
+            else:
+                right = Text()
         if left.cell_len > self.room:
             left = left.copy()
             left.truncate(self.room, overflow="ellipsis")
@@ -150,6 +166,22 @@ class _Card:
         line.append_text(inner)
         line.append("│\n", style=self.border)
         return line
+
+
+def _spent(phases: list[PhaseItem]) -> int | None:
+    """Tokens the steps used, as their agents last reported; `None` before any report."""
+    readings = [phase.context.used for phase in phases if phase.context is not None]
+    return sum(readings) if readings else None
+
+
+def _tokens_text(tokens: int | None, *, unit: bool = True) -> Text:
+    """`42k tok`: the count stands out, the unit stays quiet."""
+    if tokens is None:
+        return Text()
+    text = Text(format_tokens(tokens), style=f"bold {TEXT_MUTED}")
+    if unit:
+        text.append(strings.SIDEBAR_TOKENS_UNIT, style=TEXT_DIM)
+    return text
 
 
 def _connector(*, lit: bool) -> Text:
@@ -269,7 +301,12 @@ class PhaseSidebar(Widget):
         output = card.edge(top=True)
         output.append_text(card.row(head, count, CARD))
         output.append_text(
-            card.row(Text(_NAME_INDENT).append_text(_status_text(shown)), Text(), CARD)
+            card.row(
+                Text(_NAME_INDENT).append_text(_status_text(shown)),
+                _tokens_text(_spent(phases)),
+                CARD,
+                keep_right=True,
+            )
         )
         for position, (index, phase) in enumerate(members):
             chosen = index == state.selected_phase_index
@@ -296,7 +333,10 @@ class PhaseSidebar(Widget):
         last: bool,
         now: float,
     ) -> Text:
-        """One fan-out task on one line: its branch, its light, its name and its clock."""
+        """One fan-out task on one line: its branch, its light, its name, its tokens and clock.
+
+        The tokens step aside when they would leave the name too short to read.
+        """
         shown = item.display_status()
         left = Text(" ")
         left.append("└ " if last else "├ ", style=TEXT_DIM)
@@ -306,10 +346,16 @@ class PhaseSidebar(Widget):
         )
         elapsed = item.elapsed_label(now)
         clock = Text(elapsed or _NO_CLOCK, style=_clock_style(item, shown, bool(elapsed)))
-        room = card.room - left.cell_len - clock.cell_len - 1
+        right = clock
+        tokens = _tokens_text(_spent([item]), unit=False)
+        if tokens.cell_len:
+            with_tokens = tokens + Text("  ") + clock
+            if card.room - left.cell_len - with_tokens.cell_len - 1 >= _TASK_NAME_MIN:
+                right = with_tokens
+        room = card.room - left.cell_len - right.cell_len - 1
         left.append(_fit(self._task_label(item), room), style=_name_style(item, selected=selected))
         marker = Text("▎", style=LIME) if focused else None
-        return card.row(left, clock, RAISED if selected else CARD, marker)
+        return card.row(left, right, RAISED if selected else CARD, marker)
 
     def _render_item(
         self,
@@ -340,11 +386,11 @@ class PhaseSidebar(Widget):
 
         meta = Text(_NAME_INDENT if number else "")
         meta.append_text(_status_text(shown))
-        context = Text(state.context_label(item), style=TEXT_DIM)
+        spent = _tokens_text(_spent([item]))
 
         output = card.edge(top=True)
         output.append_text(card.row(head, clock, fill))
-        output.append_text(card.row(meta, context, fill))
+        output.append_text(card.row(meta, spent, fill, keep_right=True))
         output.append_text(card.edge(top=False))
         if connector:
             output.append_text(_connector(lit=item.status in SETTLED))

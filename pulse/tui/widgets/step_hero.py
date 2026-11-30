@@ -11,9 +11,18 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from pulse.history.events import PhaseItem, format_tokens
-from pulse.history.status_labels import normalize, status_color
+from pulse.history.status_labels import normalize, status_color, status_icon
 from pulse.tui import dot_matrix, strings
-from pulse.tui.palette import BG, LIME, LIME_MUTED, RAISED, TEXT, TEXT_DIM, TEXT_MUTED
+from pulse.tui.palette import (
+    BG,
+    DONE_FILL,
+    INK_LIGHT,
+    LIME,
+    RAISED,
+    TEXT,
+    TEXT_DIM,
+    TEXT_MUTED,
+)
 from pulse.tui.state import (
     SETTLED,
     CockpitState,
@@ -40,6 +49,15 @@ _PILL_GAP = 1
 _PILL_MIN = 3
 # States that fill their block with their own color.
 _LIVE = frozenset({"running", "awaiting_input", "failed", "blocked"})
+# (fill, ink) per state: settled in deep green, live in its status color; pending
+# and skipped stay unlit. Ink is white where the fill is dark enough for it.
+_PILL_TONES: dict[str, tuple[str, str]] = {
+    "done": (DONE_FILL, INK_LIGHT),
+    "running": (status_color("running"), BG),
+    "awaiting_input": (status_color("awaiting_input"), BG),
+    "failed": (status_color("failed"), INK_LIGHT),
+    "blocked": (status_color("blocked"), BG),
+}
 
 
 def step_number(state: CockpitState, index: int) -> int:
@@ -81,14 +99,23 @@ def segment_meter(phases: list[PhaseItem], cells: int) -> Text:
 
 
 def _pill_tone(status: PhaseStatus, shown: str, *, selected: bool) -> tuple[str, str]:
-    """(fill, ink) of a step's block: live in its color, settled lit, the rest unlit."""
-    if normalize(shown) in _LIVE:
-        return status_color(shown), f"bold {BG}"
-    if status == PhaseStatus.DONE:
-        return LIME_MUTED, f"bold {TEXT if selected else LIME}"
+    """(fill, ink) of a step's block; every state has its own, so the bar reads at a glance."""
+    key = normalize(shown)
+    if key in _PILL_TONES:
+        fill, ink = _PILL_TONES[key]
+        return fill, f"bold {ink}"
     if status == PhaseStatus.SKIPPED:
         return RAISED, f"bold {TEXT}" if selected else status_color("skipped")
     return RAISED, f"bold {TEXT}" if selected else TEXT_DIM
+
+
+def _pill_face(number: int, shown: str, cells: int) -> str:
+    """The block's number, after the state's icon when the block is wide enough for both."""
+    key = normalize(shown)
+    label = str(number) if key == "pending" else f"{status_icon(shown)} {number}"
+    if len(label) > cells:
+        label = str(number)
+    return label.center(cells)
 
 
 def _spread(width: int, count: int) -> list[int]:
@@ -142,11 +169,9 @@ def meter_caption(state: CockpitState, width: int) -> Text:
     return _edges(left, right, width)
 
 
-def step_meter(state: CockpitState, width: int, *, tall: bool = True) -> Text:
+def step_meter(state: CockpitState, width: int) -> Text:
     """One numbered block per step (a fan-out counts once), then a caption.
 
-    Tall blocks are drawn with half-cell caps above and below the number, so
-    they read as raised keys; when space is short they shrink to one row.
     Too many steps for a number each, and the meter falls back to segments.
     """
     groups = state.phase_groups()
@@ -158,22 +183,17 @@ def step_meter(state: CockpitState, width: int, *, tall: bool = True) -> Text:
         meter.append("\n")
         meter.append_text(meter_caption(state, width))
         return meter
-    caps, faces, bases = Text(), Text(), Text()
+    faces = Text()
     for number, ((_key, members), cells) in enumerate(zip(groups, widths, strict=True), start=1):
         phases = [phase for _index, phase in members]
+        shown = group_display_status(phases)
         selected = any(index == state.selected_phase_index for index, _phase in members)
-        fill, ink = _pill_tone(
-            group_status(phases), group_display_status(phases), selected=selected
-        )
+        fill, ink = _pill_tone(group_status(phases), shown, selected=selected)
         if number > 1:
-            for row in (caps, faces, bases):
-                row.append(" " * _PILL_GAP)
-        caps.append("▄" * cells, style=fill)
-        faces.append(str(number).center(cells), style=f"{ink} on {fill}")
-        bases.append("▀" * cells, style=fill)
-    rows = [caps, faces, bases] if tall else [faces]
-    meter = Text("\n").join([*rows, meter_caption(state, width)])
-    return meter
+            faces.append(" " * _PILL_GAP)
+        underline = " underline" if selected else ""
+        faces.append(_pill_face(number, shown, cells), style=f"{ink}{underline} on {fill}")
+    return Text("\n").join([faces, meter_caption(state, width)])
 
 
 def big_clock(label: str, tone: str, room: int) -> Text:
@@ -185,7 +205,7 @@ def big_clock(label: str, tone: str, room: int) -> Text:
 
 def tile(label: str, value: str, hint: Text | None = None) -> Text:
     text = Text()
-    text.append(f"{label}\n", style=TEXT_MUTED)
+    text.append(f"{label}  ", style=TEXT_MUTED)
     text.append(value, style=f"bold {TEXT}")
     if hint is not None:
         text.append("   ")
@@ -232,7 +252,7 @@ class StepHero(Widget):
         state = self._state
         width = self.content_region.width
         self._render_step(state, width if self._roomy() else 0)
-        self.query_one("#hero-meter", Static).update(step_meter(state, width, tall=self._roomy()))
+        self.query_one("#hero-meter", Static).update(step_meter(state, width))
         done, total = state.done_count(), state.total_count()
         tokens = state.context_total()
         documents = len(state.displayable_artifacts())

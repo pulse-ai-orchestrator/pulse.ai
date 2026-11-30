@@ -368,12 +368,6 @@ class CockpitState(ArtifactTab):
         total = self.context_total()
         return strings.CONTEXT_LABEL.format(tokens=format_tokens(total)) if total else ""
 
-    @staticmethod
-    def context_label(phase: PhaseItem) -> str:
-        if phase.context is None:
-            return ""
-        return strings.CONTEXT_LABEL.format(tokens=format_tokens(phase.context.used))
-
     def record_issue(self, key: str) -> bool:
         active = self._active_phase()
         targets = [active] if active is not None else []

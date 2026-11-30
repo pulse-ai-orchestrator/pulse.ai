@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from rich.style import Style
 from textual.app import App, ComposeResult
 from textual.widgets import Static
 
@@ -12,6 +13,7 @@ from pulse.domain.control import RUN_BLOCKED, RUN_STOPPED
 from pulse.domain.run import RunStatus
 from pulse.history.events import PhaseItem
 from pulse.history.status_labels import status_color
+from pulse.tui.palette import BG, DONE_FILL, INK_LIGHT, RAISED, TEXT_DIM
 from pulse.tui.state import CockpitState, PhaseStatus
 from pulse.tui.theme import COCKPIT_CSS
 from pulse.tui.widgets.app_header import AppHeader, format_clock
@@ -144,29 +146,50 @@ def test_the_step_meter_numbers_each_step_and_names_now_and_next():
         PhaseItem(id="review", label="Revisar", status=PhaseStatus.PENDING),
     )
 
-    caps, faces, bases, caption = step_meter(state, width=40).plain.splitlines()
+    faces, caption = step_meter(state, width=40).plain.splitlines()
 
-    assert [cell for cell in faces.split() if cell] == ["1", "2", "3"]
-    assert len(caps) == len(faces) == len(bases) == 40
-    assert set(caps.replace(" ", "")) == {"▄"}
-    assert set(bases.replace(" ", "")) == {"▀"}
+    assert len(faces) == 40
+    assert faces.split() == ["✓", "1", "●", "2", "3"], "pending shows only its number"
     assert caption.startswith("AGORA · IMPLEMENTAR")
     assert caption.endswith("A SEGUIR · REVISAR")
 
 
-def test_the_live_step_fills_its_block_with_its_status_color():
-    state = _meter_state(
-        PhaseItem(id="a", label="A", status=PhaseStatus.DONE),
-        PhaseItem(id="b", label="B", status=PhaseStatus.RUNNING),
-        PhaseItem(id="c", label="C", status=PhaseStatus.PENDING),
+@pytest.mark.parametrize(
+    ("status", "awaiting", "icon", "fill", "ink"),
+    [
+        (PhaseStatus.DONE, False, "✓", DONE_FILL, INK_LIGHT),
+        (PhaseStatus.RUNNING, False, "●", status_color("running"), BG),
+        (PhaseStatus.RUNNING, True, "◆", status_color("awaiting_input"), BG),
+        (PhaseStatus.FAILED, False, "✗", status_color("failed"), INK_LIGHT),
+        (PhaseStatus.BLOCKED, False, "⊘", status_color("blocked"), BG),
+        (PhaseStatus.SKIPPED, False, "↷", RAISED, status_color("skipped")),
+        (PhaseStatus.PENDING, False, "", RAISED, TEXT_DIM),
+    ],
+)
+def test_each_state_paints_its_block_and_marks_it_with_its_icon(
+    status: PhaseStatus, awaiting: bool, icon: str, fill: str, ink: str
+):
+    """Done is green with white ink; every other state is told apart by color and icon."""
+    step = PhaseItem(id="b", label="B", status=status)
+    if awaiting:
+        step.begin_waiting(now=1.0)
+    other = PhaseItem(id="a", label="A", status=PhaseStatus.PENDING)
+    state = _meter_state(other, step)
+    state.selected_phase_index = 0
+
+    meter = step_meter(state, width=20)
+    faces = meter.plain.splitlines()[0]
+    # Twenty cells, two blocks: the first takes ten, a gap, then the step's nine.
+    block = faces[11:]
+    style = next(
+        Style.parse(str(span.style)) for span in meter.spans if span.start <= 11 < span.end
     )
 
-    meter = step_meter(state, width=30, tall=False)
-    faces = meter.plain.splitlines()[0]
-    live = faces.index("2")
-    fills = [str(span.style) for span in meter.spans if span.start <= live < span.end]
-
-    assert any(status_color("running") in style for style in fills)
+    assert "2" in block
+    if icon:
+        assert icon in block
+    assert style.bgcolor == Style.parse(f"on {fill}").bgcolor
+    assert style.color == Style.parse(ink).color
 
 
 def test_a_finished_run_says_so_and_too_many_steps_fall_back_to_segments():

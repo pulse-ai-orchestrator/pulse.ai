@@ -648,9 +648,50 @@ def test_every_card_line_keeps_the_sidebar_width_even_when_its_text_fills_it():
 
     sidebar = PhaseSidebar(state)
     # With the artifact pane open the sidebar shrinks to its minimum width.
-    sidebar._width = lambda: 20  # type: ignore[method-assign]
+    sidebar._width = lambda: 20  # type: ignore[method-assign]  # unmounted, so fix the width
     lines = str(sidebar._render_phases(state)).splitlines()
     card_lines = [line for line in lines if line[:1] in {"╭", "│", "╰"}]
 
     assert card_lines
     assert {len(line) for line in card_lines} == {20}
+
+
+def test_the_sidebar_shows_the_tokens_each_step_and_fan_out_task_spent():
+    """A fan-out card sums its tasks; each task carries its own count; a step that
+    needs the user keeps its tokens even when the status words must be cut."""
+    from pulse.history.events import ContextUsage
+    from pulse.tui.state import CockpitState
+
+    make_workflow("demo", steps=[("plan", "Planejar"), ("run", "Implementar")])
+    state = CockpitState()
+    configure_from_db(state, "demo")
+    state.apply_phase_statuses(
+        steps=[
+            {"id": "plan", "label": "Planejar"},
+            {"id": "run:T1", "label": "Criar"},
+            {"id": "run:T2", "label": "Montar"},
+        ],
+        done_ids=["run:T1"],
+    )
+    state.phases[0].context = ContextUsage(used=8_000)
+    state.phases[0].begin_waiting(now=1.0)
+    state.phases[1].context = ContextUsage(used=30_000)
+    state.phases[2].context = ContextUsage(used=12_000)
+
+    sidebar = PhaseSidebar(state)
+    sidebar._width = lambda: 36  # type: ignore[method-assign]  # unmounted, so fix the width
+    lines = [
+        line.removesuffix("│").rstrip() for line in str(sidebar._render_phases(state)).splitlines()
+    ]
+
+    assert any(line.endswith("8k tok") and "precisa" in line for line in lines)
+    assert any(line.endswith("42k tok") for line in lines), "the fan-out sums its tasks"
+    task = next(line for line in lines if "T1" in line)
+    assert "30k" in task
+
+    sidebar._width = lambda: 20  # type: ignore[method-assign]  # unmounted, so fix the width
+    narrow = str(sidebar._render_phases(state)).splitlines()
+    assert any("8k tok" in line and "…" in line for line in narrow), (
+        "the status words are cut, never the tokens"
+    )
+    assert {len(line) for line in narrow if line[:1] in {"╭", "│", "╰"}} == {20}

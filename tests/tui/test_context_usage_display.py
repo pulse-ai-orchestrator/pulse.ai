@@ -85,7 +85,7 @@ def test_a_run_without_readings_shows_no_context():
 
     assert state.context_total() == 0
     assert state.run_context_label() == ""
-    assert [state.context_label(phase) for phase in state.phases] == ["", ""]
+    assert [phase.context for phase in state.phases] == [None, None]
 
 
 def test_each_step_shows_its_own_tokens():
@@ -95,10 +95,15 @@ def test_each_step_shows_its_own_tokens():
     sink.begin_phase("Dois")
     sink.handle_update(_usage(1_500))
 
-    assert [state.context_label(phase) for phase in state.phases] == [
-        "42k tokens",
-        "1k tokens",
+    from pulse.tui.widgets.phase_sidebar import PhaseSidebar
+
+    sidebar = PhaseSidebar(state)
+    shown = [
+        sidebar._render_item(state, phase, selected=False, now=0.0, number=n).plain.splitlines()[2]
+        for n, phase in enumerate(state.phases, start=1)
     ]
+    assert shown[0].removesuffix("│").rstrip().endswith("42k tok")
+    assert shown[1].removesuffix("│").rstrip().endswith("1k tok")
 
 
 class _ReplayClient:
@@ -149,12 +154,12 @@ def test_the_sidebar_and_header_show_the_tokens():
         app = Harness()
         async with app.run_test(size=(140, 32)) as pilot:
             await pilot.pause()
-            tokens_tile = str(app.query_one("#tile-tokens").render()).splitlines()
-            assert tokens_tile == ["TOKENS", "42k"]
+            tokens_tile = str(app.query_one("#tile-tokens").render())
+            assert tokens_tile.strip() == "TOKENS  42k"
             running = sidebar._render_item(state, state.phases[0], selected=True, now=0.0)
             _top, clock_line, meta_line = running.plain.splitlines()[:3]
             assert clock_line.removesuffix("│").rstrip().endswith("00:00")
-            assert meta_line.removesuffix("│").rstrip().endswith("42k tokens")
+            assert meta_line.removesuffix("│").rstrip().endswith("42k tok")
             assert (
                 "tokens"
                 not in sidebar._render_item(state, state.phases[1], selected=False, now=0.0).plain
