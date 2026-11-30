@@ -171,9 +171,10 @@ def test_tool_kinds_pending_then_gray_block(workflow_id: str, sample: tuple):
     assert target_snip in entry.title or target_snip in entry.detail
 
     plain = _render_plain(state)
-    assert expected_kind.value in plain
+    shown_kind = expected_kind.value.lower()
+    assert shown_kind in plain
     assert target_snip in plain or "carregando" in plain or "…" in plain
-    kind_line = next(line for line in plain.splitlines() if expected_kind.value in line)
+    kind_line = next(line for line in plain.splitlines() if shown_kind in line)
     assert target_snip in kind_line or "carregando" in kind_line or "…" in kind_line
 
     sink.handle_update(
@@ -202,7 +203,7 @@ def test_tool_kinds_pending_then_gray_block(workflow_id: str, sample: tuple):
     assert state.entries[-1].pending is False
 
     plain_done = _render_plain(state)
-    done_line = next(line for line in plain_done.splitlines() if f"✓ {expected_kind.value}" in line)
+    done_line = next(line for line in plain_done.splitlines() if f"✓ {shown_kind}" in line)
     assert target_snip in done_line
     if expected_kind == LogKind.SEARCH:
         assert "2 files" in plain_done or "in docs" in plain_done
@@ -278,7 +279,7 @@ def test_placeholder_keeps_spinner_until_path(workflow_id: str, tmp_path: Path, 
     assert state.entries[-1].pending is True
     plain = _render_plain(state)
     assert "carregando…" in plain or "…" in plain
-    assert "✓ Read" not in plain
+    assert "✓ read" not in plain
 
     con = sqlite3.connect(db)
     blob = {
@@ -308,7 +309,7 @@ def test_placeholder_keeps_spinner_until_path(workflow_id: str, tmp_path: Path, 
     assert entry.pending is False
     assert entry.title.endswith("file.md")
     plain_done = _render_plain(state)
-    assert _plain_tool_line("Read", f"{workflow_id}/file.md") in plain_done
+    assert _plain_tool_line("read", f"{workflow_id}/file.md") in plain_done
 
 
 @pytest.mark.parametrize("workflow_id", WORKFLOWS)
@@ -369,10 +370,9 @@ def test_textual_render_smoke_all_workflows(workflow_id: str):
             phases = str(app.query_one("#phase-content").render())
             assert "Assistente" in content
             assert "│" in content
-            assert "Read" in content
-            assert "Edit" in content
-            assert "Write" in content
-            assert "✓ Read" in content
+            assert "✓ read    " in content
+            assert "✓ edit    " in content
+            assert "write   " in content
             assert "\n  " in content or "  pulse/" in content or "cli.py" in content
             assert any(phase.label in phases for phase in holder["state"].phases)
             assert "executando" in phases or "pendente" in phases
@@ -412,8 +412,8 @@ def test_search_detail_gray_block_layout():
     )
     plain = _render_plain(state)
     lines = [line for line in plain.splitlines() if line.strip()]
-    head = next(index for index, line in enumerate(lines) if "✓ Search" in line)
-    assert lines[head].endswith(_plain_tool_line("Search", "“dashboard”"))
+    head = next(index for index, line in enumerate(lines) if "✓ search" in line)
+    assert lines[head].endswith(_plain_tool_line("search", "“dashboard”"))
     detail = lines[head + 1 : head + 3]
     assert "in docs" in detail[0]
     assert "3 files" in detail[0]

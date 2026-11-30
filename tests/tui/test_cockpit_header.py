@@ -11,11 +11,11 @@ from textual.widgets import Static
 from pulse.domain.control import RUN_BLOCKED, RUN_STOPPED
 from pulse.domain.run import RunStatus
 from pulse.history.events import PhaseItem
-from pulse.history.status_labels import STATUS_COLORS, STATUS_TINTS, status_color
-from pulse.tui.palette import BORDER
+from pulse.history.status_labels import status_color
 from pulse.tui.state import CockpitState, PhaseStatus
 from pulse.tui.theme import COCKPIT_CSS
-from pulse.tui.widgets.app_header import AppHeader, format_clock, progress_meter
+from pulse.tui.widgets.app_header import AppHeader, format_clock
+from pulse.tui.widgets.step_hero import segment_meter
 
 STEPS = [("one", "Um"), ("two", "Dois"), ("three", "Três")]
 
@@ -104,32 +104,30 @@ def test_the_total_clock_keeps_one_width_past_the_hour():
     assert format_clock(-3) == "00:00:00"
 
 
-def test_the_progress_meter_paints_one_segment_per_step_in_its_status_color():
+def test_the_segment_meter_lights_settled_steps_and_paints_the_live_one():
+    """Settled steps share one light; only the live step carries its status color."""
     phases = [
         PhaseItem(id="a", label="a", status=PhaseStatus.DONE),
         PhaseItem(id="b", label="b", status=PhaseStatus.RUNNING),
         PhaseItem(id="c", label="c", status=PhaseStatus.PENDING),
     ]
 
-    meter = progress_meter(phases, cells=12)
+    meter = segment_meter(phases, cells=6)
 
-    assert meter.plain == "━━━ " * 3
-    colors = [str(span.style) for span in meter.spans]
-    assert colors == [status_color("done"), status_color("running"), BORDER]
+    assert meter.plain == "▮ " * 6
+    tones = [str(span.style) for span in meter.spans]
+    assert tones[0] == tones[1], "a step owns two cells of six"
+    assert tones[2] == tones[3] == status_color("running")
+    assert len({tones[0], tones[2], tones[4]}) == 3
 
 
 def test_a_fan_out_wider_than_the_meter_is_sampled_not_overflowed():
     phases = [PhaseItem(id=f"t{n}", label="t", status=PhaseStatus.DONE) for n in range(40)]
 
-    assert progress_meter(phases, cells=24).plain == "━" * 24
+    assert segment_meter(phases, cells=24).plain == "▮ " * 24
 
 
-def test_every_status_color_has_its_own_tint():
-    """A missing tint would quietly fall back to the pending gray behind a bright badge."""
-    assert set(STATUS_COLORS.values()) <= set(STATUS_TINTS)
-
-
-def test_the_header_shows_status_badge_progress_and_total():
+def test_the_header_names_the_run_and_shows_its_light_and_total():
     state = _state(PhaseStatus.DONE, PhaseStatus.RUNNING, PhaseStatus.PENDING)
     state.phases[0].started_at, state.phases[0].ended_at = 0.0, 125.0
     state.phases[1].started_at = 10.0
@@ -150,12 +148,10 @@ def test_the_header_shows_status_badge_progress_and_total():
             await pilot.pause()
             return {
                 key: str(app.query_one(f"#{key}", Static).render())
-                for key in ("run-badge", "run-clock", "run-status", "run-where")
+                for key in ("run-identity", "run-signal")
             }
 
     shown = asyncio.run(run())
 
-    assert shown["run-badge"].strip() == "◆ PRECISA DE VOCÊ"
-    assert shown["run-clock"].strip() == "TOTAL 00:03:05"
-    assert shown["run-status"] == "1/3 etapas · 33%"
-    assert shown["run-where"] == "branch pulse/demo · opus"
+    assert shown["run-identity"] == "PULSE  ·  DEMO  ·  pulse/demo  ·  opus"
+    assert shown["run-signal"] == "● PRECISA DE VOCÊ  ·  TOTAL 00:03:05"

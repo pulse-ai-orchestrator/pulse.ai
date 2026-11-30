@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pulse.history.status_labels import status_color, status_tint
 from pulse.tui.history_theme import HISTORY_CSS
 from pulse.tui.home_theme import HOME_CSS
 from pulse.tui.palette import (
@@ -13,12 +12,13 @@ from pulse.tui.palette import (
     LIME_MUTED,
     RAISED,
     TEXT,
+    TEXT_DIM,
     TEXT_MUTED,
 )
+from pulse.tui.prompt_theme import PROMPT_CSS
 from pulse.tui.settings_theme import SETTINGS_CSS
 
-AWAITING = status_color("awaiting_input")
-AWAITING_TINT = status_tint("awaiting_input")
+SCROLL_THUMB = "#38383D"
 
 COCKPIT_CSS = (
     f"""
@@ -30,74 +30,56 @@ Screen {{
 AppHeader {{
     dock: top;
     height: 3;
-    layout: vertical;
-    background: {BG_PANEL};
-    color: {TEXT_MUTED};
-    border-bottom: solid {BORDER};
-    padding: 0 1;
+    layout: horizontal;
+    background: {BG};
+    padding: 1 2;
+}}
+
+AppHeader #run-identity {{
+    width: 1fr;
+    height: 1;
+    overflow: hidden;
+}}
+
+AppHeader #run-signal {{
+    width: auto;
+    height: 1;
 }}
 
 #cockpit-body {{
     height: 1fr;
     width: 100%;
     layout: horizontal;
-}}
-
-AppHeader #header-top,
-AppHeader #header-sub {{
-    width: 100%;
-    height: 1;
-}}
-
-AppHeader .brand {{
-    color: {LIME};
-    text-style: bold;
-    width: auto;
-    padding-right: 2;
-}}
-
-AppHeader .workflow-label {{
-    color: {TEXT};
-    text-style: bold;
-    width: 1fr;
-    overflow: hidden;
-}}
-
-AppHeader .run-badge {{
-    width: auto;
-    margin-right: 1;
-}}
-
-AppHeader .run-clock {{
-    width: auto;
-    background: {RAISED};
-}}
-
-AppHeader .run-meter {{
-    width: auto;
-    padding-right: 1;
-}}
-
-AppHeader .run-status {{
-    color: {TEXT};
-    width: 1fr;
-    overflow: hidden;
-}}
-
-AppHeader .run-where {{
-    color: {TEXT_MUTED};
-    width: auto;
-    text-align: right;
+    padding: 0 1;
 }}
 
 PhaseSidebar {{
-    width: 32%;
-    min-width: 28;
+    width: 30%;
+    min-width: 30;
     height: 100%;
-    background: {BG};
-    border-right: solid {BORDER};
+    background: {BG_PANEL};
+    border: round {BORDER};
     padding: 1 1;
+    margin-right: 1;
     overflow-y: auto;
+}}
+
+PhaseSidebar, LogStream #stream-body, ArtifactPane #artifact-body {{
+    scrollbar-size-vertical: 1;
+    scrollbar-color: {SCROLL_THUMB};
+    scrollbar-color-hover: {LIME_MUTED};
+    scrollbar-background: {BG_PANEL};
+    scrollbar-background-hover: {BG_PANEL};
+}}
+
+PhaseSidebar:focus {{
+    border: round {LIME_MUTED};
+}}
+
+PhaseSidebar #phase-title {{
+    color: {TEXT_MUTED};
+    padding-left: 1;
+    margin-bottom: 1;
 }}
 
 PhaseSidebar #phase-content {{
@@ -109,22 +91,103 @@ LogStream {{
     width: 1fr;
     height: 100%;
     background: {BG};
-    padding: 0 1;
     layout: vertical;
 }}
 
-LogStream #stream-header {{
+StepHero {{
+    height: auto;
+    background: {BG_PANEL};
+    border: round {BORDER};
+    padding: 1 2;
+    margin-bottom: 1;
+}}
+
+StepHero #hero-top {{
     height: 1;
 }}
 
-LogStream #stream-meta {{
+StepHero #hero-label {{
+    width: 1fr;
+}}
+
+StepHero #hero-led {{
+    width: auto;
+}}
+
+StepHero #hero-main {{
+    height: auto;
+    margin: 1 0;
+}}
+
+StepHero #hero-clock {{
+    width: auto;
+}}
+
+StepHero #hero-aside {{
+    width: 1fr;
+    height: auto;
+    padding-left: 3;
+}}
+
+StepHero #hero-meter {{
     height: 1;
     margin-bottom: 1;
 }}
 
+StepHero #hero-tiles {{
+    height: 2;
+}}
+
+LogStream.-asking StepHero #hero-meter,
+LogStream.-asking StepHero #hero-tiles {{
+    display: none;
+}}
+
+LogStream.-asking StepHero #hero-main {{
+    margin: 1 0 0 0;
+}}
+
+StepHero .hero-tile {{
+    width: 1fr;
+    height: 2;
+    background: {RAISED};
+    padding: 0 1;
+    margin-right: 1;
+}}
+
+StepHero #tile-artifacts {{
+    margin-right: 0;
+}}
+
+LogStream #stream-panel {{
+    height: 1fr;
+    background: {BG_PANEL};
+    border: round {BORDER};
+    padding: 1 2;
+}}
+
+LogStream:focus #stream-panel {{
+    border: round {LIME_MUTED};
+}}
+
+LogStream #stream-top {{
+    height: 1;
+    margin-bottom: 1;
+}}
+
+LogStream #stream-title {{
+    width: 1fr;
+    color: {TEXT_MUTED};
+}}
+
+LogStream #stream-count {{
+    width: auto;
+    color: {TEXT_DIM};
+}}
+
 LogStream #stream-body {{
     height: 1fr;
-    scrollbar-color: {LIME_MUTED};
+    background: {BG_PANEL};
 }}
 
 LogStream #stream-content {{
@@ -135,24 +198,20 @@ LogStream #stream-content {{
 LogStream #prompt-slot {{
     width: 100%;
     height: auto;
-    max-height: 70%;
+    margin-top: 1;
 }}
 
-LogStream .stream-title {{
-    color: {LIME};
-    text-style: bold;
-}}
-
-LogStream .stream-meta {{
-    color: {TEXT_MUTED};
+LogStream.-crowded #stream-panel {{
+    display: none;
 }}
 
 ArtifactPane {{
     width: 42%;
     min-width: 36;
     height: 100%;
-    background: {BG};
-    border-left: solid {BORDER};
+    background: {BG_PANEL};
+    border: round {BORDER};
+    margin-left: 1;
     padding: 1 0 0 0;
     layout: vertical;
 }}
@@ -169,17 +228,21 @@ ArtifactPane.-collapsed {{
 }}
 
 ArtifactPane:focus {{
-    border-left: solid {LIME};
+    border: round {LIME_MUTED};
 }}
 
 ArtifactPane #artifact-open {{
     display: none;
     width: 100%;
     height: 1fr;
-    color: {LIME};
+    color: {TEXT_MUTED};
     text-align: center;
     content-align: center top;
     padding: 1 0;
+}}
+
+ArtifactPane.-collapsed:hover {{
+    border: round {LIME_MUTED};
 }}
 
 ArtifactPane.-collapsed #artifact-open {{
@@ -195,8 +258,7 @@ ArtifactPane #artifact-title-row {{
 ArtifactPane #artifact-header {{
     width: 1fr;
     height: 1;
-    color: {LIME};
-    text-style: bold;
+    color: {TEXT_MUTED};
 }}
 
 ArtifactPane #artifact-close {{
@@ -213,7 +275,7 @@ ArtifactPane #artifact-close:hover {{
 ArtifactPane #artifact-meta {{
     height: 1;
     padding: 0 1;
-    color: {TEXT_MUTED};
+    color: {TEXT_DIM};
     margin-bottom: 1;
 }}
 
@@ -237,22 +299,45 @@ ArtifactPane .artifact-tab.-active {{
 
 ArtifactPane #artifact-body {{
     height: 1fr;
-    scrollbar-color: {LIME_MUTED};
 }}
 
 ArtifactPane Markdown {{
     height: auto;
     margin: 0;
     padding: 0 1 1 1;
-    background: {BG};
+    background: {BG_PANEL};
+    color: {TEXT};
+}}
+
+ArtifactPane MarkdownH1 {{
+    content-align: left middle;
+    color: {TEXT};
+    background: {BG_PANEL};
+    text-style: bold;
+}}
+
+ArtifactPane MarkdownH2, ArtifactPane MarkdownH3 {{
+    color: {TEXT};
+    background: {BG_PANEL};
+    text-style: bold;
+}}
+
+ArtifactPane MarkdownH4, ArtifactPane MarkdownH5, ArtifactPane MarkdownH6 {{
+    color: {TEXT_MUTED};
+    background: {BG_PANEL};
+    text-style: bold;
+}}
+
+ArtifactPane MarkdownBullet {{
+    color: {LIME};
 }}
 
 AppFooter {{
     dock: bottom;
     height: 1;
-    background: {BG_PANEL};
+    background: {BG};
     color: {TEXT_MUTED};
-    padding: 0 1;
+    padding: 0 2;
 }}
 
 AppFooter .key {{
@@ -325,59 +410,6 @@ OnboardingScreen .onboard-hint-keys {{
     color: {TEXT_MUTED};
     text-align: center;
     margin-top: 1;
-}}
-
-PromptDock {{
-    width: 100%;
-    height: 100%;
-    layout: vertical;
-    background: {BG_PANEL};
-    border-top: heavy {AWAITING};
-    padding: 0 1;
-}}
-
-PromptDock .prompt-title {{
-    color: {AWAITING};
-    text-style: bold;
-    height: 1;
-}}
-
-PromptDock .prompt-text {{
-    color: {TEXT};
-    height: auto;
-}}
-
-PromptDock .prompt-hint {{
-    color: {TEXT_MUTED};
-    height: 1;
-}}
-
-PromptDock OptionList {{
-    width: 100%;
-    color: {TEXT};
-    background: {BG_PANEL};
-    border: none;
-    padding: 0 1;
-}}
-
-PromptDock OptionList:focus {{
-    border: none;
-}}
-
-PromptDock OptionList > .option-list--option-highlighted,
-PromptDock OptionList:focus > .option-list--option-highlighted {{
-    background: {AWAITING_TINT};
-    color: {AWAITING};
-    text-style: bold;
-}}
-
-PromptDock Input {{
-    margin: 0;
-}}
-
-PromptDock #prompt-actions {{
-    height: 3;
-    width: 100%;
 }}
 
 ResumeChoiceScreen {{
@@ -523,6 +555,7 @@ BranchNameScreen .branch-hint {{
     margin-top: 1;
 }}
 """
+    + PROMPT_CSS
     + HOME_CSS
     + HISTORY_CSS
     + SETTINGS_CSS

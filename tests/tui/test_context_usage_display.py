@@ -124,13 +124,13 @@ def test_attaching_to_a_run_rebuilds_the_context_from_the_replay():
 
 
 def test_the_sidebar_and_header_show_the_tokens():
-    """The step's tokens close its status line, under its clock; the header sums the run."""
+    """The step's tokens close its status line, under its clock; the hero's tile sums the run."""
 
     async def run() -> None:
         from textual.app import App, ComposeResult
 
-        from pulse.tui.widgets.app_header import AppHeader
         from pulse.tui.widgets.phase_sidebar import PhaseSidebar
+        from pulse.tui.widgets.step_hero import StepHero
 
         state, sink = _cockpit()
         sink.begin_phase("Um")
@@ -139,17 +139,18 @@ def test_the_sidebar_and_header_show_the_tokens():
 
         class Harness(App[None]):
             def compose(self) -> ComposeResult:
-                yield AppHeader()
+                yield StepHero(state)
                 yield sidebar
 
             def on_mount(self) -> None:
-                self.query_one(AppHeader).sync_from_state(state)
+                self.query_one(StepHero).sync_from_state(state)
                 sidebar.sync_from_state(state)
 
         app = Harness()
         async with app.run_test(size=(140, 32)) as pilot:
             await pilot.pause()
-            assert app.query_one(AppHeader).run_label.endswith("· 42k tokens")
+            tokens_tile = str(app.query_one("#tile-tokens").render()).splitlines()
+            assert tokens_tile == ["TOKENS", "42k"]
             running = sidebar._render_item(state, state.phases[0], selected=True, now=0.0)
             clock_line, meta_line = running.plain.splitlines()[:2]
             assert clock_line.endswith("00:00")
@@ -163,7 +164,8 @@ def test_the_sidebar_and_header_show_the_tokens():
 
 
 def test_the_sidebar_pins_the_clock_to_the_right_edge_and_paints_the_selection():
-    """Times line up in one column; the selected step reads as a raised card."""
+    """Times line up in one column; the selected step reads as a raised card; a dotted
+    link leads from each step to the next."""
     from rich.style import Style
 
     from pulse.tui.palette import RAISED
@@ -177,10 +179,12 @@ def test_the_sidebar_pins_the_clock_to_the_right_edge_and_paints_the_selection()
     chosen = sidebar._render_item(state, state.phases[0], selected=True, now=0.0, number=1)
     other = sidebar._render_item(state, state.phases[1], selected=False, now=0.0, number=2)
 
-    clock_line = chosen.plain.splitlines()[0]
-    assert clock_line.startswith("▌ 01 Um")
+    clock_line, status_line, link_line = chosen.plain.splitlines()[:3]
+    assert clock_line.startswith("▎01  Um")
     assert clock_line.endswith("12:52")
+    assert status_line.strip() == "concluído"
+    assert link_line.strip() == "┊"
     assert len(clock_line) == len(other.plain.splitlines()[0])
-    assert other.plain.splitlines()[0].endswith("--:--")
+    assert other.plain.splitlines()[0].endswith("–"), "a step that never ran shows no clock"
     painted = {Style.parse(str(span.style)).bgcolor for span in chosen.spans}
     assert Style.parse(f"on {RAISED}").bgcolor in painted

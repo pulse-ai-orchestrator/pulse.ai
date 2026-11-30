@@ -8,7 +8,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from pulse.tui import strings
-from pulse.tui.palette import KEY_CAP, LIME, TEXT, TEXT_MUTED
+from pulse.tui.palette import LIME, TEXT_DIM, TEXT_MUTED
 from pulse.tui.state import CockpitState
 
 if TYPE_CHECKING:
@@ -50,10 +50,9 @@ class AppFooter(Widget):
             ("Q/B", self._back_label),
         ]
         text = Text()
-        text.append(f"{strings.FOOTER_FOCUS} ", style=TEXT_MUTED)
-        text.append(focus, style=f"bold {LIME}")
         for key, label in keys:
-            text.append("   ")
-            text.append(f" {key} ", style=f"bold {TEXT} on {KEY_CAP}")
-            text.append(f" {label}", style=TEXT_MUTED)
+            text.append(key.lower(), style=LIME)
+            text.append(f" {label.lower()}     ", style=TEXT_MUTED)
+        text.append(f"{strings.FOOTER_FOCUS.lower()} ", style=TEXT_DIM)
+        text.append(focus.lower(), style=TEXT_MUTED)
         self.query_one("#footer-text", Static).update(text)

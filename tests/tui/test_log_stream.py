@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pulse.tui import strings
 from pulse.tui.state import CockpitState
 from pulse.tui.widgets.log_stream import LogStream, _assistant_line, format_assistant_lines
 from tests.conftest import configure_from_db, make_workflow
@@ -36,10 +37,10 @@ def test_render_qa_entries_in_stream():
     state.add_qa("1. O que você está construindo?", "A) Produto / plataforma")
     stream = LogStream(state)
     plain = stream._render_entries(state).plain
-    assert "Pergunta" in plain
+    assert strings.QA_ANSWERED in plain
     assert "O que você está construindo?" in plain
-    assert "Você" in plain
-    assert "Produto / plataforma" in plain
+    assert " A   Produto / plataforma" in plain, "the pick sits on its letter chip"
+    assert "✓" in plain
 
 
 def test_elapsed_label_does_not_show_966_minutes():

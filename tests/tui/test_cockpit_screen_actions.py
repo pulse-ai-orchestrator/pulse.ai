@@ -452,13 +452,13 @@ def test_an_open_question_blocks_run_keys_and_points_at_the_cited_artifact(monke
 
 
 async def _answer_the_open_question(pilot, cockpit: CockpitScreen, answers: list) -> None:
-    from textual.widgets import OptionList
+    from pulse.tui.widgets.choice_grid import ChoiceGrid
 
     app = pilot.app
     await wait_until(pilot, lambda: bool(cockpit.query(PromptDock)))
     # A key pressed before the dock holds focus goes to the cockpit and is lost.
     dock = cockpit.query_one(PromptDock)
-    await wait_until(pilot, lambda: any(options.has_focus for options in dock.query(OptionList)))
+    await wait_until(pilot, lambda: any(options.has_focus for options in dock.query(ChoiceGrid)))
     state = cockpit.state
 
     assert state.selected_artifact_path == "spec.md"
@@ -473,7 +473,7 @@ async def _answer_the_open_question(pilot, cockpit: CockpitScreen, answers: list
 
     # Moving focus_target may have taken focus off the dock; hand it back first.
     dock.focus_inner()
-    await wait_until(pilot, lambda: any(options.has_focus for options in dock.query(OptionList)))
+    await wait_until(pilot, lambda: any(options.has_focus for options in dock.query(ChoiceGrid)))
     await pilot.press("a")
     await app.workers.wait_for_complete()
     await wait_until(pilot, lambda: strings.WORKFLOW_DONE in _titles(cockpit, LogKind.INFO))

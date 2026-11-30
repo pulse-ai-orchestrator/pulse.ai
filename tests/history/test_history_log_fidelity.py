@@ -424,6 +424,43 @@ def test_history_reopens_with_question_and_answer_bubbles(tmp_path: Path):
     ]
 
 
+def test_a_reopened_question_draws_as_the_same_card_the_live_log_showed(tmp_path: Path):
+    """History and the live log must answer "what did I pick?" with the same card."""
+    from pulse.tui import strings
+    from pulse.tui.state import CockpitState
+    from pulse.tui.widgets.log_stream import LogStream
+
+    run_id = _run(tmp_path)
+
+    class _Port:
+        def respond_to_ask_question(self, params):
+            return build_ask_question_answers([QuestionAnswer("q1", ("A", "B"))])
+
+    runner = _runner(tmp_path, run_id, port=_Port())
+    question = {
+        "id": "q1",
+        "prompt": "Quais extratos?",
+        "allowMultiple": True,
+        "options": [{"id": "A", "label": "Mês corrente"}, {"id": "B", "label": "Retroativos"}],
+    }
+    runner._prompt_handler.respond_to_ask_question({"questions": [question]})
+
+    reopened = _hydrated(tmp_path, run_id)
+    live = CockpitState()
+    live.configure_workflow("demo", steps=[("plan", "Planejar")])
+    live.begin_phase("Planejar")
+    asked, answered = (entry.body for entry in reopened.entries)
+    live.add_qa(asked, answered)
+
+    def card(state: CockpitState) -> str:
+        return LogStream(state)._render_entries(state).plain.strip()
+
+    assert card(reopened) == card(live)
+    assert strings.QA_ANSWERED in card(reopened)
+    assert " A   Mês corrente" in card(reopened)
+    assert " B   Retroativos" in card(reopened)
+
+
 def test_artifact_comes_from_the_tool_even_without_acp_kind(tmp_path: Path):
     """A runtime that only sends the tool name also yields an artifact.
 

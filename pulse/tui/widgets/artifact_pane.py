@@ -62,7 +62,7 @@ class ArtifactPane(Widget):
         self._fingerprint = None
 
     def compose(self) -> ComposeResult:
-        yield Static(strings.ARTIFACT_OPEN_RAIL, id="artifact-open")
+        yield Static("", id="artifact-open")
         with Horizontal(id="artifact-title-row"):
             yield Static("", id="artifact-header")
             yield Static("✕", id="artifact-close")
@@ -83,6 +83,9 @@ class ArtifactPane(Widget):
         self.display = expanded or collapsed
         self.set_class(collapsed, "-collapsed")
         self._apply_mode(expanded=expanded, collapsed=collapsed)
+        if collapsed:
+            rail = strings.ARTIFACT_OPEN_RAIL.format(count=len(state.displayable_artifacts()))
+            self.query_one("#artifact-open", Static).update(rail)
         if not expanded:
             self._fingerprint = None
             return
@@ -153,18 +156,16 @@ class ArtifactPane(Widget):
         visible = state.visible_artifacts()
         header = self.query_one("#artifact-header", Static)
         meta = self.query_one("#artifact-meta", Static)
-        header.update(
-            Text(strings.ARTIFACT_HEADER.format(count=len(visible)), style="#A2D729 bold")
-        )
+        header.update(strings.ARTIFACT_HEADER.format(count=len(visible)))
         selected = state.selected_artifact()
         if selected is None:
-            meta.update(Text(strings.ARTIFACT_NONE_IN_PHASE, style="#888888"))
+            meta.update(strings.ARTIFACT_NONE_IN_PHASE)
             return
         name = Path(selected.path).name
         suffix = strings.ARTIFACT_LIVE if state.follow_artifact else strings.ARTIFACT_PAUSED
         if not selected.ready:
             suffix = strings.ARTIFACT_WRITING
-        meta.update(Text(f"{name} · {suffix}", style="#888888"))
+        meta.update(f"{name} · {suffix}")
 
     def _refresh_tabs(self, state: CockpitState) -> None:
         row = self.query_one("#artifact-tabs", Horizontal)

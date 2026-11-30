@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from pulse.tui.app import PulseApp
+from pulse.tui.palette import LIME
 from pulse.tui.screens.cockpit import CockpitScreen
 from pulse.tui.state import LogKind, PhaseStatus
 from pulse.tui.theme import COCKPIT_CSS
@@ -14,7 +15,7 @@ from tests.conftest import configure_from_db, make_workflow
 def test_pulse_app_has_cockpit_theme():
     app = PulseApp()
     assert app.CSS == COCKPIT_CSS
-    assert "#A2D729" in COCKPIT_CSS
+    assert LIME in COCKPIT_CSS
     assert "SettingsScreen" in COCKPIT_CSS
     assert "OnboardingScreen" in COCKPIT_CSS
     assert "HistoryListScreen" in COCKPIT_CSS
@@ -81,7 +82,7 @@ def test_log_stream_and_sidebar_render_text():
             await pilot.pause()
             content = str(app.query_one("#stream-content").render())
             phases = str(app.query_one("#phase-content").render())
-            assert "Read" in content
+            assert "read" in content
             assert "Plano" in content
             assert "Assistente" in content
             assert "Erro" in content
@@ -133,12 +134,12 @@ def test_cockpit_layout_keeps_header_and_body_sizes():
             assert header.outer_size.height == 3
             assert footer.size.height == 1
             assert body.size.height == 28
-            assert body.size.width == 120
+            assert body.outer_size.width == 120
             assert sidebar.size.height >= 24
             assert stream.size.height >= 24
             assert sidebar.size.width >= 20
             assert stream.size.width > sidebar.size.width
-            assert "0/4" in str(app.query_one("#run-status").render())
+            assert "0/4" in str(app.query_one("#tile-steps").render())
 
     asyncio.run(run())
 
@@ -307,33 +308,6 @@ def test_a_run_ending_after_the_app_exited_still_records_the_exit_code(monkeypat
     assert screen._run_over is True
     assert screen.state.exit_code == 0
     assert not [entry for entry in screen.state.entries if entry.kind == LogKind.ERROR]
-
-
-def test_header_labels_follow_state_even_though_watchers_fire_before_compose():
-    """Reactive watchers run before `compose` mounts the labels; that first call
-    must be a no-op, and later changes must reach the labels."""
-    from textual.app import App, ComposeResult
-    from textual.widgets import Static
-
-    from pulse.tui.widgets.app_header import AppHeader
-
-    async def run() -> None:
-        class Harness(App[None]):
-            CSS = COCKPIT_CSS
-
-            def compose(self) -> ComposeResult:
-                yield AppHeader()
-
-        app = Harness()
-        async with app.run_test(size=(80, 24)) as pilot:
-            header = app.query_one(AppHeader)
-            header.run_label = "RUN 1/3"
-            header.workflow_label = "demo"
-            await pilot.pause()
-            assert str(header.query_one("#run-status", Static).render()) == "RUN 1/3"
-            assert str(header.query_one("#workflow-label", Static).render()) == "demo"
-
-    asyncio.run(run())
 
 
 def test_unmounted_log_stream_has_no_prompt_to_focus():

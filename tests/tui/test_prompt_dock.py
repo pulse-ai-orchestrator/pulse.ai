@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import Future
 
+from pulse.tui import strings
 from pulse.tui.adapters.cockpit_sink import CockpitSink
 from pulse.tui.adapters.prompt_bridge import PromptKind, PromptRequest
 from pulse.tui.screens.cockpit import CockpitScreen
 from pulse.tui.theme import COCKPIT_CSS
+from pulse.tui.widgets.choice_grid import ChoiceGrid
 from pulse.tui.widgets.log_stream import LogStream
 from pulse.tui.widgets.prompt_dock import PromptDock
 from tests.tui.conftest import wait_until
@@ -29,7 +31,6 @@ def test_prompt_stays_inside_log_stream_while_tools_keep_rendering():
         from textual.app import App, ComposeResult
         from textual.containers import Horizontal
         from textual.screen import ModalScreen
-        from textual.widgets import OptionList
 
         holder: dict = {}
 
@@ -73,7 +74,7 @@ def test_prompt_stays_inside_log_stream_while_tools_keep_rendering():
             assert dock.parent is slot
             assert not any(isinstance(screen, ModalScreen) for screen in app.screen_stack)
             content = str(app.query_one("#stream-content").render())
-            assert "Read" in content
+            assert "read" in content
             assert "Qual o tamanho da mudança?" in str(dock.query_one(".prompt-text").render())
 
             holder["screen"].sink.handle_update(
@@ -89,25 +90,24 @@ def test_prompt_stays_inside_log_stream_while_tools_keep_rendering():
             )
             log.sync_from_state(holder["screen"].state, force=True)
             content = str(app.query_one("#stream-content").render())
-            assert "Write" in content
+            assert "write" in content
             assert log.query_one(PromptDock).is_mounted
 
-            options = app.query_one("#prompt-options", OptionList)
-            assert options.option_count == 3
+            options = app.query_one("#prompt-options", ChoiceGrid)
+            assert len(options.query(".choice")) == 3
             assert options.size.height >= 3
             assert dock.size.height > 1
             assert options.region.y < 40
             options.highlighted = 1
-            options.action_select()
+            options.action_confirm()
             await pilot.pause()
             assert holder["future"].result(timeout=1) == "medium"
             await pilot.pause()
             assert list(log.query(PromptDock)) == []
             assert slot.display is False
             content = str(app.query_one("#stream-content").render())
-            assert "Pergunta" in content
+            assert strings.QA_ANSWERED in content
             assert "Qual o tamanho da mudança?" in content
-            assert "Você" in content
             assert "medium" in content
 
     asyncio.run(run())
@@ -116,7 +116,6 @@ def test_prompt_stays_inside_log_stream_while_tools_keep_rendering():
 def test_select_options_are_visible_in_compact_terminal():
     async def run() -> None:
         from textual.app import App, ComposeResult
-        from textual.widgets import OptionList
 
         choices = [
             ("A", "A) Produto / plataforma com usuários"),
@@ -150,11 +149,11 @@ def test_select_options_are_visible_in_compact_terminal():
         async with app.run_test(size=(100, 24)) as pilot:
             await pilot.pause()
             dock = app.query_one(PromptDock)
-            options = app.query_one("#prompt-options", OptionList)
-            assert options.option_count == 5
+            options = app.query_one("#prompt-options", ChoiceGrid)
+            assert len(options.query(".choice")) == 5
+            assert options.has_class("-dense"), "five cards do not fit 24 rows with borders"
             assert dock.size.height >= 8
-            assert options.size.height >= 5
-            assert options.region.bottom <= 24
+            assert options.region.bottom <= dock.region.bottom
             svg = app.export_screenshot()
             assert "construindo" in svg
             assert "Produto" in svg
@@ -197,7 +196,7 @@ def test_cockpit_poll_opens_prompt_dock_not_modal(monkeypatch, tmp_path):
 def test_prompt_text_submit_and_confirm_cancel():
     async def run() -> None:
         from textual.app import App, ComposeResult
-        from textual.widgets import Button, Input
+        from textual.widgets import Input
 
         holder: dict = {}
 
@@ -253,7 +252,7 @@ def test_prompt_text_submit_and_confirm_cancel():
                 confirm_future.set_result,
             )
             await pilot.pause()
-            app.query_one("#no", Button).press()
+            await pilot.press("n")
             await pilot.pause()
             assert confirm_future.result(timeout=1) is False
 
