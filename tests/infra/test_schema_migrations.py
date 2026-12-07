@@ -384,9 +384,14 @@ def test_a_factory_workflow_with_an_extra_step_still_gets_the_upgrade(tmp_path: 
     path = tmp_path / "extra-step.db"
     connect(path).close()
     with _raw(path) as connection:
+        next_position = connection.execute(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM workflow_steps "
+            "WHERE workflow_id = 'quick-fix'"
+        ).fetchone()[0]
         connection.execute(
             "INSERT INTO workflow_steps (workflow_id, step_id, position, label, agent_id) "
-            "VALUES ('quick-fix', 'review', 3, 'Review', 'review')"
+            "VALUES ('quick-fix', 'notes', ?, 'Notes', 'default')",
+            (next_position,),
         )
         connection.execute("ALTER TABLE workflow_steps DROP COLUMN skippable")
         connection.execute(
@@ -405,7 +410,7 @@ def test_a_factory_workflow_with_an_extra_step_still_gets_the_upgrade(tmp_path: 
     assert prd.prompt_template == factory.load_phase("prd")
     quick = get_workflow("quick-fix", db_path=path)
     assert quick is not None
-    assert [step.step_id for step in quick.steps][-1] == "review", "the user's step stays"
+    assert [step.step_id for step in quick.steps][-1] == "notes", "the user's step stays"
 
 
 def test_a_run_stored_before_runs_kept_git_options_reads_none(tmp_path):
