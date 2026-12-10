@@ -466,6 +466,117 @@ e `CockpitState.sync_phases` reconcilia **por id**, preservando status, relógio
 contadores de quem já rodou. É o que permite o fan-out trocar uma fase por N no
 meio da run sem apagar o que já aconteceu.
 
+## 7. Seu primeiro workflow
+
+Ainda não há tela para editar workflow: quem quer um pipeline próprio grava as
+linhas no banco por `pulse.store.workflow_defs`. O exemplo abaixo cria dois
+agentes e um workflow de dois steps, `planejar` e `implementar`, que funciona
+copiando e colando.
+
+Salve o script como `meu_workflow.py` e rode no clone do projeto com
+`uv run python meu_workflow.py` (ou `python meu_workflow.py`, com o Pulse
+instalado no ambiente):
+
+```python
+from pulse.domain.workflow import AgentDef, StepDef, WorkflowDef
+from pulse.store.workflow_defs import save_agent, save_workflow
+
+save_agent(
+    AgentDef(
+        id="planejador",
+        label="Planejador",
+        instructions=(
+            "Leia o pedido do usuário e escreva um plano curto em PLANO.md: "
+            "os passos, os arquivos que serão tocados e como verificar o resultado."
+        ),
+    )
+)
+save_agent(
+    AgentDef(
+        id="implementador",
+        label="Implementador",
+        instructions=(
+            "Siga o plano do step anterior, implemente a mudança e rode os testes "
+            "do projeto. Relate no resumo o que mudou e o que passou."
+        ),
+    )
+)
+
+save_workflow(
+    WorkflowDef(
+        id="meu-workflow",
+        label="Meu workflow",
+        description="planejar e implementar",
+        steps=(
+            StepDef(
+                workflow_id="meu-workflow",
+                step_id="planejar",
+                position=1,
+                label="Planejar",
+                agent_id="planejador",
+                prompt_template="{{user_prompt}}",
+                requires_approval=False,
+            ),
+            StepDef(
+                workflow_id="meu-workflow",
+                step_id="implementar",
+                position=2,
+                label="Implementar",
+                agent_id="implementador",
+                prompt_template="Implemente o plano abaixo.\n\n{{previous_summary}}",
+                requires_approval=False,
+            ),
+        ),
+    )
+)
+```
+
+`save_agent` grava (ou atualiza) a linha em `agent_defs`. `save_workflow`
+grava `workflow_defs` e **regrava os steps inteiros**: os `StepDef` da tupla
+viram `workflow_steps` na ordem em que aparecem, com `position` 1, 2, ... Rodar
+o script de novo atualiza as mesmas linhas, não duplica. `runtime`, `model` e
+`permission_policy` ficam vazios, e vazio significa "use o padrão da máquina".
+
+Os dois steps têm `requires_approval=False`, então o motor anexa sozinho a
+instrução do bloco de desfecho: o agente fecha o step com `status: done` (ou
+`blocked`). O primeiro recebe `{{user_prompt}}`; o segundo recebe só o resumo do
+primeiro, em `{{previous_summary}}`.
+
+Com o daemon rodando e a instalação já configurada, abra `pulse` e entre em
+**Nova sessão**: o workflow aparece como `Meu workflow` com `2 etapas`, a
+descrição embaixo e a dica `Planejar → Implementar`. O menu consulta o banco a
+cada abertura, então não é preciso reiniciar o daemon. `is_default` fica
+`False`; o menu esconde só o workflow marcado com essa coluna.
+
+A mesma definição sai em `GET /api/workflows`. No TCP, a rota exige o token do
+daemon (o UDS em `~/.pulse/daemon.sock` não exige):
+
+```bash
+curl -H "Authorization: Bearer $(jq -r .token ~/.pulse/daemon.json)" \
+  http://127.0.0.1:8787/api/workflows
+```
+
+O item do workflow novo, no meio da lista:
+
+```json
+{
+  "id": "meu-workflow",
+  "label": "Meu workflow",
+  "description": "planejar e implementar",
+  "is_default": false,
+  "default_prompt": "",
+  "steps": [
+    { "id": "planejar", "label": "Planejar", "agent": "planejador" },
+    { "id": "implementar", "label": "Implementar", "agent": "implementador" }
+  ]
+}
+```
+
+Se a instalação ainda não tem runtime, `pulse init` escolhe o agente da
+máquina, e cada step usa esse padrão porque `runtime` e `model` ficaram vazios.
+Depois é escolher o workflow no menu, descrever a tarefa e acompanhar no
+cockpit.
+
 ## Design
 
 **O quê:** workflow como dado (linhas no banco) e um motor único que só sequencia
